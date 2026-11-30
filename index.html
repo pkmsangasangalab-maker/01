@@ -2346,7 +2346,7 @@ tr.ex-hot td{background:rgba(229,56,59,.2)!important}
           <span id="sdHLabel" class="sd-filter-label">HEMATOLOGI</span>
           <select id="sdHParam" aria-label="Pemeriksaan Hematologi"></select>
           <select id="sdHYear" aria-label="Tahun Hematologi"></select>
-          <select id="sdHTW" aria-label="Triwulan Hematologi"></select>
+          <select id="sdHTW" aria-label="Nomor kode kontrol Hematologi"></select>
           <span id="sdKLabel" class="sd-filter-label" style="display:none">KIMIA KLINIK</span>
           <select id="sdKParam" aria-label="Pemeriksaan Kimia Klinik" style="display:none"></select>
           <select id="sdKLot" aria-label="Nomor lot Kimia Klinik" style="display:none"></select>
@@ -2358,7 +2358,7 @@ tr.ex-hot td{background:rgba(229,56,59,.2)!important}
       </div>
       <div class="chart-card">
         <div class="chart-head"><h3>Rincian hasil kontrol</h3></div>
-        <div class="stok-wrap"><table id="sdTbl"><thead><tr><th>Hari</th><th class="num">Hasil</th><th class="num">Selisih dari mean</th><th class="num">Z (SD)</th><th>Status</th></tr></thead><tbody><tr><td colspan="5">Memuat data…</td></tr></tbody></table></div>
+        <div class="stok-wrap"><table id="sdTbl"><thead><tr><th>No</th><th class="num">Hasil</th><th class="num">Selisih dari mean</th><th class="num">Z (SD)</th><th>Status</th></tr></thead><tbody><tr><td colspan="5">Memuat data…</td></tr></tbody></table></div>
       </div>
       <div class="chart-card">
         <div class="chart-head"><h3>Ringkasan semua parameter &amp; periode</h3></div>
@@ -4695,6 +4695,12 @@ function hTW2(s){
  var rom={I:1,II:2,III:3,IV:4},x=m[1];
  return rom[x]||Number(x);
 }
+/* Nomor kode / lot kontrol hematologi, mis. B0826N. Penanda lama "TW n" tetap dikenali bila masih ada di sheet. */
+function hCode(s){
+ var m=String(s||'').toUpperCase().match(/\b[A-Z]{1,3}\d{3,6}[A-Z]\b/);
+ if(m)return m[0];
+ var t=hTW2(s);return t?'TW '+t:null;
+}
 function parseH(rows,src){
  var out=[],state={},groups={},order=[],layouts=[],diag=[];
  var maxCols=0;rows.forEach(function(r){if(r.length>maxCols)maxCols=r.length});
@@ -4712,7 +4718,7 @@ function parseH(rows,src){
   });
   blocks.forEach(function(b,k){
    b.end=k+1<blocks.length?blocks[k+1].no:maxCols;
-   if(!state[b.no])state[b.no]={y:null,t:null};
+   if(!state[b.no])state[b.no]={y:null,k:null};
   });
   layouts.push({row:ri,blocks:blocks});
   diag.push('Judul baris '+(ri+1)+': '+blocks.map(function(b){return 'blok kol '+colL(b.no)+' ('+Object.keys(b.cols).join(', ')+')'}).join(' ; '));
@@ -4729,26 +4735,26 @@ function parseH(rows,src){
     var txt=cells[c]||'';
     var y=hYr(txt);
     if(y){if(st.y!==y)diag.push('Tahun '+y+' di kolom '+colL(c)+' baris '+(ri+1));st.y=y;st.last=undefined}
-    var t=hTW2(txt);
-    if(t){if(st.t!==t)diag.push('TW '+t+' di kolom '+colL(c)+' baris '+(ri+1));st.t=t;st.mk=true}
+    var k=hCode(txt);
+    if(k){if(st.k!==k)diag.push('Kode '+k+' di kolom '+colL(c)+' baris '+(ri+1));st.k=k;st.mk=true}
    }
    if(ri<=lay.row)return;
    var dayTxt=cells[b.no]||'';
    if(!/^\d{1,2}(\.0+)?$/.test(dayTxt))return;
    var day=Number(dayTxt.replace(/\.0+$/,''));
-   if(day<1||day>31)return;
-   if(st.last!==undefined&&day<=st.last&&!st.mk){st.t=(st.t||1)+1;diag.push('TW '+st.t+' (otomatis, hari kembali ke '+day+') di kolom '+colL(b.no)+' baris '+(ri+1))}
+   if(day<1)return;
+   if(st.last!==undefined&&day<=st.last&&!st.mk){st.k='Tanpa kode (baris '+(ri+1)+')';diag.push('Nomor urut kembali ke '+day+' tanpa kode di kolom '+colL(b.no)+' baris '+(ri+1))}
    st.mk=false;st.last=day;
    Object.keys(b.cols).forEach(function(p){
     var val=n(r[b.cols[p]]);if(val==null)return;
-    var y=st.y||0,t=st.t||1;
-    var key=b.no+'|'+y+'|'+t+'|'+p;
-    if(!groups[key]){groups[key]={param:p,label:(y||'Tahun tidak terbaca')+' · TW '+t,pts:[]};order.push(key)}
-    groups[key].pts.push({d:'Hari '+day+' (baris '+(ri+1)+')',v:val});
+    var y=st.y||0,k=st.k||'Tanpa kode';
+    var key=b.no+'|'+y+'|'+k+'|'+p;
+    if(!groups[key]){groups[key]={param:p,label:(y||'Tahun tidak terbaca')+' · '+k,lot:k,pts:[]};order.push(key)}
+    groups[key].pts.push({d:'No '+day+' (baris '+(ri+1)+')',v:val});
    });
   });
  });
- order.forEach(function(k){var g=groups[k];add(out,src.group,src.name,g.param,g.label,'',g.pts)});
+ order.forEach(function(k){var g=groups[k];add(out,src.group,src.name,g.param,g.label,g.lot,g.pts)});
  var preview=rows.slice(0,8).map(function(r,i){return 'Baris '+(i+1)+': '+r.slice(0,14).map(function(x){return normQC(x)}).join(' | ')}).join('\n');
  window.__hDiag=diag.slice(0,60).join('\n')+'\n\nBaris awal sheet:\n'+preview;
  return out;
@@ -4826,8 +4832,8 @@ function fill(){
   hp.innerHTML=pars.map(p=>'<option>'+p+'</option>').join('');if(pars.includes(oldp))hp.value=oldp;
   var years=Array.from(new Set(list.map(b=>b.label.split(' · ')[0]))).sort().reverse();
   hy.innerHTML=years.map(y=>'<option>'+esc(y)+'</option>').join('');if(years.includes(oldy))hy.value=oldy;
-  var tws=['TW 1','TW 2','TW 3','TW 4'].filter(t=>list.some(b=>b.param===hp.value&&b.label===hy.value+' · '+t));
-  ht.innerHTML=tws.map(t=>'<option>'+t+'</option>').join('');if(tws.includes(oldt))ht.value=oldt;
+  var codes=Array.from(new Set(list.filter(b=>b.param===hp.value&&b.label===hy.value+' · '+b.lot).map(b=>b.lot)));
+  ht.innerHTML=codes.map(k=>'<option>'+esc(k)+'</option>').join('');if(codes.includes(oldt))ht.value=oldt;
  }else{
   var kp=$('sdKParam'),kl=$('sdKLot'),old=kp.value,pars=['Gula Darah','Asam Urat','Kolesterol'].filter(p=>list.some(b=>b.param===p));
   kp.innerHTML=pars.map(p=>'<option>'+esc(p)+'</option>').join('');if(pars.includes(old))kp.value=old;
@@ -4873,7 +4879,7 @@ function render(){
  $('sdKpi').innerHTML='<span>Kelompok: <b>'+(b.group==='kimia'?'Kimia Klinik':'Hematologi')+'</b></span><span>Parameter: <b>'+esc(b.param)+'</b></span><span>Periode: <b>'+esc(b.label)+'</b></span><span>Jumlah data: <b>'+q.pts.length+'</b></span><span>Mean: <b>'+f2(q.m)+'</b></span><span>SD: <b>'+f2(q.sd)+'</b></span><span>CV: <b>'+f2(q.cv)+'%</b></span><span>Status: <span class="stok-badge '+tone+'">'+q.status+'</span></span>';
  if(ch)ch.destroy();if(window.Chart){var line=v=>q.pts.map(()=>v);ch=new Chart($('chSdLJ'),{type:'line',data:{labels:q.pts.map(p=>p.d),datasets:[{label:'Hasil QC',data:q.pts.map(p=>p.v),sdSt:q.pts.map(p=>p.st),borderColor:'#38e8ff',fill:'start',tension:0.35,backgroundColor:function(c){var a=c.chart.chartArea;if(!a)return 'rgba(56,232,255,.2)';var g=c.chart.ctx.createLinearGradient(0,a.top,0,a.bottom);g.addColorStop(0,'rgba(56,232,255,.40)');g.addColorStop(1,'rgba(56,232,255,0)');return g;},pointBackgroundColor:function(c){return sdPtCol(q.pts[c.dataIndex]);},pointBorderColor:'rgba(255,255,255,.92)',pointBorderWidth:1.5,pointRadius:function(c){var p=q.pts[c.dataIndex];return p&&p.st!=='ok'?7:5;},pointHoverRadius:9,borderWidth:3},{label:'Mean',data:line(q.m),borderColor:'#4ade80',borderWidth:2.5,pointRadius:0},{label:'+1 SD',data:line(q.m+q.sd),borderColor:'#a5c4ff',borderWidth:1.8,borderDash:[4,4],pointRadius:0},{label:'-1 SD',data:line(q.m-q.sd),borderColor:'#a5c4ff',borderWidth:1.8,borderDash:[4,4],pointRadius:0},{label:'+2 SD',data:line(q.m+2*q.sd),borderColor:'#fbbf24',borderWidth:1.8,borderDash:[5,4],pointRadius:0},{label:'-2 SD',data:line(q.m-2*q.sd),borderColor:'#fbbf24',borderWidth:1.8,borderDash:[5,4],pointRadius:0},{label:'+3 SD',data:line(q.m+3*q.sd),borderColor:'#ff8a80',borderWidth:1.8,borderDash:[6,4],pointRadius:0},{label:'-3 SD',data:line(q.m-3*q.sd),borderColor:'#ff8a80',borderWidth:1.8,borderDash:[6,4],pointRadius:0}]},plugins:[sdZones,sdGlow],options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#eaf1ff',font:{size:12},usePointStyle:true,boxWidth:10,boxHeight:10}},title:{display:true,text:b.param+lt,color:'#ffffff',font:{size:15,weight:'600'}},tooltip:{backgroundColor:'#050d20',titleColor:'#ffffff',bodyColor:'#eaf1ff',borderColor:'#5b82c9',borderWidth:1}},scales:{x:{ticks:{color:'#d6e5ff'},grid:{color:'rgba(160,190,240,.18)'},border:{color:'rgba(160,190,240,.45)'}},y:{ticks:{color:'#d6e5ff'},grid:{color:'rgba(160,190,240,.18)'},border:{color:'rgba(160,190,240,.45)'}}}}})}
  $('sdTbl').querySelector('tbody').innerHTML=q.pts.map(p=>'<tr><td>'+esc(p.d)+'</td><td class="num">'+f2(p.v)+'</td><td class="num">'+f2(p.v-q.m)+'</td><td class="num">'+f2(p.z)+'</td><td><span class="stok-badge '+(p.st==='ok'?'st-aman':p.st==='tolak'?'st-habis':'st-order')+'">'+(p.st==='ok'?'Sesuai':p.st==='tolak'?'Tolak (>3SD)':'Peringatan (>2SD)')+'</span></td></tr>').join('');
- $('sdNote').innerHTML='Sumber: '+esc(b.source)+' · Data diambil per TW untuk Hematologi dan per nomor lot untuk Kimia Klinik. <a href="https://docs.google.com/spreadsheets/d/'+SID+'/edit" target="_blank" rel="noopener">Buka spreadsheet</a>';
+ $('sdNote').innerHTML='Sumber: '+esc(b.source)+' · Data diambil per nomor kode untuk Hematologi dan per nomor lot untuk Kimia Klinik. <a href="https://docs.google.com/spreadsheets/d/'+SID+'/edit" target="_blank" rel="noopener">Buka spreadsheet</a>';
 }
 function summary(){var b=selected();$('sdSum').querySelector('tbody').innerHTML=b?function(){var q=calc(b);return '<tr><td>'+esc(b.param)+'</td><td>'+esc(b.label)+'</td><td>'+esc(b.lot||'–')+'</td><td class="num">'+q.pts.length+'</td><td class="num">'+f2(q.m)+'</td><td class="num">'+f2(q.sd)+'</td><td class="num">'+f2(q.cv)+'</td><td><span class="stok-badge '+(q.n3?'st-habis':q.n2?'st-order':'st-aman')+'">'+q.status+'</span></td></tr>'}(): '<tr><td colspan="8">Tidak ada data untuk filter yang dipilih.</td></tr>'}
 function fetchCsv(src){
@@ -4881,6 +4887,8 @@ function fetchCsv(src){
   'https://docs.google.com/spreadsheets/d/'+SID+'/gviz/tq?tqx=out:csv&gid='+src.gid+'&_='+Date.now(),
   'https://docs.google.com/spreadsheets/d/'+SID+'/export?format=csv&gid='+src.gid
  ];
+ /* gviz menghapus teks pada kolom yang mayoritas angka (nomor kode bisa hilang), jadi Hematologi memakai export dulu. */
+ if(src.group==='hematologi')urls.reverse();
  var last='';
  return urls.reduce(function(chain,url){return chain.catch(function(){return fetch(url,{cache:'no-store',credentials:'omit'}).then(function(r){if(!r.ok)throw Error('HTTP '+r.status);return r.text()}).then(function(t){
    if(/^\\s*</.test(t)||/accounts\\.google\\.com|ServiceLogin|sign in/i.test(t.slice(0,1200)))throw Error('Google meminta login atau tab tidak dibagikan untuk akses publik');
@@ -4909,7 +4917,7 @@ function load(){
   var kLots=B.filter(function(b){return b.group==='kimia'}).map(function(b){return esc(b.param)+' '+esc(b.lot)+' ('+b.pts.length+')'}).join(' · ');
   var hDiagHtml=window.__hDiag?'<details style="margin-top:8px"><summary>Diagnosa Hematologi (salin isi ini jika masih salah)</summary><pre style="white-space:pre-wrap;font-size:12px;user-select:all">'+esc(window.__hDiag)+'</pre></details>':'';
   $('sdNote').innerHTML=(issues.length?'Sebagian data gagal dimuat: '+esc(issues.map(function(x){return x.name+': '+x.error}).join(' | '))+'<br>':'')+
-   'Data terbaca: '+B.length+' kelompok. '+sourceCounts+'. Hematologi terbaca: '+(hLabels||'–')+'. Lot Kimia terbaca: '+(kLots||'–')+'. Hematologi per tahun/TW; Kimia Klinik per parameter/nomor lot. <a href="https://docs.google.com/spreadsheets/d/'+SID+'/edit" target="_blank" rel="noopener">Buka spreadsheet</a>'+hDiagHtml;
+   'Data terbaca: '+B.length+' kelompok. '+sourceCounts+'. Hematologi terbaca: '+(hLabels||'–')+'. Lot Kimia terbaca: '+(kLots||'–')+'. Hematologi per tahun/nomor kode; Kimia Klinik per parameter/nomor lot. <a href="https://docs.google.com/spreadsheets/d/'+SID+'/edit" target="_blank" rel="noopener">Buka spreadsheet</a>'+hDiagHtml;
  })
  .catch(function(e){$('sdNote').textContent='Data gagal dimuat: '+e.message+'. Pastikan akses spreadsheet disetel “Siapa saja yang memiliki link – Pelihat”, lalu muat ulang.'});
 }
